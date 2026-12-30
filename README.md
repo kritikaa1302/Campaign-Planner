@@ -6,7 +6,7 @@ Turns an event brief into approved, ready-to-launch campaigns for the fictional 
 ## Setup
 ```
 git clone <your-repo-url> edmo-campaign-planner
-cd edmo-campaign-planner
+cd Campaign-Planner
 npm test
 npm start
 ```

@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Campaign Planner | Connected University</title>
+<style>
+:root{--ink:#14283d;--bg:#f3f6f8;--card:#fff;--line:#ccd6df;--go:#0b6e69;--bad:#a82a2a}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--ink);color:#fff;padding:14px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+main{max-width:860px;margin:auto;padding:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px;margin-bottom:16px}
+input,textarea,select{font:inherit;width:100%;box-sizing:border-box;padding:7px;border:1px solid var(--line);border-radius:4px}
+input[type=checkbox]{width:auto}
+button{font:inherit;background:var(--go);color:#fff;border:0;border-radius:4px;padding:8px 14px;margin:6px 6px 0 0;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.bad{color:var(--bad)}.ok{color:var(--go)}
+.opt{border-top:1px solid var(--line);padding:10px 0}
+#msg{position:sticky;top:0;background:#fdecec;color:var(--bad);padding:10px 20px}#msg:empty{display:none}
+</style>
+<header><b>Connected University campaign planner</b><span id="who"></span></header><div id="msg" role="alert"></div><main id="app"></main>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let me=JSON.parse(sessionStorage.me||'null'), list=[], audit=[], current=sessionStorage.current||'';
+
+async function api(url,body){
+  const r=await fetch('/api/'+url,{method:body?'POST':'GET',headers:{authorization:'Bearer '+me?.token},body:body&&JSON.stringify(body)});
+  const d=await r.json();
+  if(r.status===401&&url!=='login'){logout();}
+  if(!r.ok){const t=[d.error,...(d.details||[])].join('. ');$('#msg').textContent=t;throw Error(t)}
+  $('#msg').textContent='';return d;
+}
+function logout(){sessionStorage.clear();me=null;current='';render()}
+async function refresh(){if(me?.role==='marketing'){list=await api('campaigns');audit=await api('audit')}render()}
+
+function render(){
+  const app=$('#app');
+  $('#who').innerHTML=me?esc(me.email)+' <button onclick="logout()">Sign out</button>':'';
+  if(!me){app.innerHTML=`<section><h2>Sign in</h2><p>Demo password: demo123</p><select id="email"><option>marketing@example.edu</option><option>advisor@example.edu</option></select><p><input id="pw" type="password" value="demo123" aria-label="Password"></p><button onclick="login()">Sign in</button></section>`;return}
+  if(me.role!=='marketing'){app.innerHTML='<section><h2>No access</h2><p>Admissions advisors cannot use the campaign planner.</p></section>';return}
+  const c=list.find(x=>x.id===current);
+  app.innerHTML=`<section><label>Campaign<select onchange="current=sessionStorage.current=this.value;render()"><option value="">New brief</option>${list.map(x=>`<option value="${x.id}" ${x.id===current?'selected':''}>${esc(x.brief.title)} (${x.status})</option>`).join('')}</select></label></section>`
+   +(c?planView(c)+assetsView(c):briefView())
+   +`<section><h2>Audit log</h2>${audit.map(a=>`<div>${esc(new Date(a.time).toLocaleString())}: ${esc(a.user)} ${esc(a.action)}</div>`).join('')||'No activity yet.'}</section>`;
+  if(c)total();
+}
+function briefView(){
+  const f=(n,l,t='text',v='')=>`<label>${l}<input name="${n}" type="${t}" value="${v}" min="0" required></label>`;
+  return `<section><h2>Event brief</h2><form onsubmit="createBrief(event)"><div class="grid"><label>Event type<select name="eventType"><option>Webinar</option><option>Open day</option><option>Info session</option></select></label>${f('program','Program','text','Online MBA')}${f('title','Title')}${f('dateTime','Date and time','datetime-local')}${f('audience','Audience','text','Working professionals')}${f('goal','Registration goal','number',100)}${f('budget','Paid budget ($)','number',4000)}</div><button>Get recommendations</button></form></section>`;
+}
+function planView(c){
+  const off=c.status==='launched'?'disabled':'';
+  return `<section><h2>Recommendations</h2><p>Goal: ${c.brief.goal} registrations. Paid budget: $${c.brief.budget}.</p>${c.options.map(o=>`<div class="opt" data-ch="${o.channel}" data-cpr="${o.cpr}"><label><input type="checkbox" ${o.selected?'checked':''} ${off} onchange="total()"> <b>${esc(o.name)}</b></label><div>Audience: ${esc(o.audience)}<br>${esc(o.reason)}</div><div class="grid"><label>Budget ($)<input type="number" min="0" value="${o.budget}" ${off} oninput="total()"></label><div>Estimated registrations: <b class="est"></b><br>at $${o.cpr} each</div></div></div>`).join('')}<p id="total" aria-live="polite"></p><button onclick="approvePlan()" ${off}>${c.assets.length?'Approve plan again (replaces drafts)':'Approve plan'}</button></section>`;
+}
+function picks(){return [...document.querySelectorAll('.opt')].filter(e=>e.querySelector('[type=checkbox]').checked).map(e=>({channel:e.dataset.ch,budget:Number(e.querySelector('[type=number]').value)}))}
+function total(){
+  const c=list.find(x=>x.id===current);let n=0,b=0;
+  document.querySelectorAll('.opt').forEach(e=>{const v=Number(e.querySelector('[type=number]').value),est=Math.floor(v/e.dataset.cpr);e.querySelector('.est').textContent=est;if(e.querySelector('[type=checkbox]').checked){n+=est;b+=v}});
+  $('#total').innerHTML=`<b class="${n>=c.brief.goal?'ok':'bad'}">Selected: ${n} of ${c.brief.goal} registrations</b>, $${b} of $${c.brief.budget}`;
+}
+function assetsView(c){
+  if(!c.assets.length)return '';
+  const done=c.status==='launched', off=done?'disabled':'';
+  const cards=c.assets.map(a=>{const k=a.content;
+    const body=a.type==='form'
+     ?`<label>Fields, one per line as name | label | type | required<textarea rows="4" data-k="fields" ${off}>${esc(k.fields.map(f=>[f.name,f.label,f.type,f.required?'yes':'no'].join(' | ')).join('\n'))}</textarea></label><label>Consent text<input data-k="consentText" value="${esc(k.consentText)}" ${off}></label><p>Preview</p>${k.fields.map(f=>f.type==='consent'?`<label><input type="checkbox" disabled> ${esc(k.consentText)}</label>`:`<input disabled placeholder="${esc(f.label)}">`).join('')}`
+     :Object.entries(k).map(([n,v])=>`<label>${n} (${v.length} characters)<textarea data-k="${n}" ${off}>${esc(v)}</textarea></label>`).join('');
+    return `<div class="opt" id="a${a.id}"><h3>${a.type==='ad'?esc(c.options.find(o=>o.channel===a.channel).name)+' ad':a.type==='landing'?'Landing page':'Registration form'} <small class="${a.approved?'ok':''}">${a.approved?'Approved':'Needs approval'}</small></h3>${body}${a.issues.map(i=>`<div class="bad">${esc(i)}</div>`).join('')}<button ${off} onclick="act('${a.id}','edit')">Save edit</button><button ${off} onclick="act('${a.id}','regenerate')">Regenerate</button><button ${done||a.approved||a.issues.length?'disabled':''} onclick="act('${a.id}','approve')">Approve</button></div>`}).join('');
+  return `<section><h2>Drafts</h2>${cards}</section><section><h2>Launch</h2>${done?`<p class="ok">Live (simulated) since ${esc(new Date(c.launchedAt).toLocaleString())}</p><ul>${c.live.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`<button onclick="launch()" ${c.assets.every(a=>a.approved)?'':'disabled'}>Launch campaigns</button>`}</section>`;
+}
+function replace(c){list=list.map(x=>x.id===c.id?c:x)}
+async function after(c){replace(c);audit=await api('audit');render()}
+async function login(){me=await api('login',{email:$('#email').value,password:$('#pw').value});sessionStorage.me=JSON.stringify(me);refresh()}
+async function createBrief(e){e.preventDefault();const c=await api('campaigns',Object.fromEntries(new FormData(e.target)));current=sessionStorage.current=c.id;refresh()}
+async function approvePlan(){after(await api(`campaigns/${current}/plan`,{options:picks()}))}
+async function act(id,action){
+  let body={};
+  if(action==='edit'){const content={};document.getElementById('a'+id).querySelectorAll('[data-k]').forEach(e=>content[e.dataset.k]=e.value);
+    if('fields' in content)content.fields=content.fields.split('\n').filter(l=>l.trim()).map(l=>{const[name,label,type,req]=l.split('|').map(s=>s.trim());return{name,label,type,required:req==='yes'}});
+    body={content}}
+  after(await api(`campaigns/${current}/assets/${id}/${action}`,body));
+}
+async function launch(){if(confirm('Launch all approved campaigns? This cannot be undone.'))after(await api(`campaigns/${current}/launch`,{confirm:true}))}
+refresh();
+</script></html>

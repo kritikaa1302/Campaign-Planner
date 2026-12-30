@@ -48,4 +48,4 @@ src/app.js        auth, role check, approval gates, audit
 Database (Postgres), real authentication, published landing page with working form submissions, stronger claim checking, chat panel.
 
 ## Use of AI tools
-Claude generated the initial code, tests and README. _Describe here what you reviewed and changed._
+Used claude code and chatgpt for ui and error resolving.

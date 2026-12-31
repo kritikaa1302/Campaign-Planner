@@ -1,7 +1,7 @@
 # EDMO 360 Campaign Planner
 Turns an event brief into approved, ready-to-launch campaigns for the fictional Connected University. Node 18+, no dependencies.
 
-**Live demo:** (https://campaign-planner-xqih.onrender.com/)
+**Live demo:** https://campaign-planner-xqih.onrender.com/
 
 ## Setup
 ```

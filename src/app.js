@@ -4,6 +4,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { createStore } = require('./store');
 const rules = require('./rules');
+const { parseBrief } = require('./chat');
 const { createGenerator } = require('./generator');
 
 // Demo accounts (fictional).
@@ -21,6 +22,7 @@ function createApp(dataFile, generator = createGenerator()) {
   const draft = async (c, a) => generator.generate({ type: a.type, channel: a.channel, brief: c.brief, variant: a.variant });
 
   async function route(method, url, body, user) {
+    if (url === '/api/chat' && method === 'POST') return parseBrief(String(body.message || '').slice(0, 500));
     if (url === '/api/campaigns' && method === 'GET') return data.campaigns.map(view).reverse();
     if (url === '/api/audit' && method === 'GET') return [...data.audit].reverse();
     if (url === '/api/campaigns' && method === 'POST') {

@@ -6,7 +6,7 @@ Turns an event brief into approved, ready-to-launch campaigns for the fictional 
 ## Setup
 ```
 git clone <your-repo-url> edmo-campaign-planner
-cd Campaign-Planner
+cd edmo-campaign-planner
 npm test
 npm start
 ```
@@ -23,6 +23,9 @@ src/app.js        auth, role check, approval gates, audit
    |-- src/generator.js  template | LLM, one generate() interface
    |-- src/store.js      JSON file
 ```
+
+## Chat panel
+Open **Plan with chat** and type: `Plan a webinar for the Online MBA on Jan 14 with $4,000`. It asks for anything missing and needs a Confirm button before every approval and launch. It uses the same API as the screens, so the same checks apply. Parsing is pattern-based (`src/chat.js`); goal defaults to 100, time to 6 pm, audience to working professionals.
 
 ## Data model
 - **Campaign**: id, brief, options[], assets[], status (draft, drafting, launched), live[], launchedAt
@@ -42,10 +45,10 @@ src/app.js        auth, role check, approval gates, audit
 - Demo login: passwords are hardcoded and sessions live in memory (restart signs you out).
 - The promise check is a keyword pattern, so unusual phrasing can slip through or be over-flagged.
 - The file store suits one server. On hosts with temporary disks, data is lost on redeploy unless `DATA_FILE` points to a persistent disk.
-- The landing page is edited as copy and is not published at its own URL. The optional chat panel is not built.
+- The landing page is edited as copy and is not published at its own URL.
 
 ## Next
-Database (Postgres), real authentication, published landing page with working form submissions, stronger claim checking, chat panel.
+Database (Postgres), real authentication, published landing page with working form submissions, stronger claim checking, LLM understanding in chat.
 
 ## Use of AI tools
 Used claude code and chatgpt for UI and error resolving.

@@ -25,6 +25,7 @@ table{width:100%;border-collapse:collapse}td{border-top:1px solid var(--line);pa
 dialog{border:1px solid var(--line);border-radius:8px;max-width:360px}
 #msg{position:sticky;top:0;background:#ffebe6;color:var(--bad);padding:10px 24px;z-index:2}#msg:empty{display:none}
 .steps button{flex:1;margin:0;background:#fff;color:var(--ink);border-color:var(--line)}.steps .on{background:var(--go);color:#fff;border-color:var(--go)}.nav{display:flex;justify-content:space-between;margin-bottom:16px}
+.chat p{margin:6px 0;padding:8px 12px;background:#f0f2f5;border-radius:8px}.chat p.me{background:#e3edfa;text-align:right}summary{cursor:pointer;font-weight:700}form.row{display:flex;gap:8px}form.row button{margin:4px 0 0}
 </style>
 <header><b>Connected University campaign planner</b><span id="who"></span></header><div id="msg" role="alert"></div><main id="app"></main><dialog id="dlg"><form method="dialog"><h2>Launch campaigns?</h2><p>Everything approved will go live (simulated). You cannot undo this.</p><button value="yes">Launch</button><button value="no" class="alt">Cancel</button></form></dialog>
 <script>
@@ -38,7 +39,7 @@ async function api(url,body){
   if(!r.ok){const t=[d.error,...(d.details||[])].join('. ');$('#msg').textContent=t;throw Error(t)}
   $('#msg').textContent='';return d;
 }
-function logout(){sessionStorage.clear();me=null;current='';render()}
+function logout(){talk=[];pending='';sessionStorage.clear();me=null;current='';render()}
 async function refresh(){if(me?.role==='marketing'){list=await api('campaigns');audit=await api('audit')}render()}
 
 function render(){
@@ -48,7 +49,7 @@ function render(){
   if(me.role!=='marketing'){app.innerHTML='<section><h2>No access</h2><p>Admissions advisors cannot use the campaign planner.</p></section>';return}
   const c=list.find(x=>x.id===current);
   if(!canOpen(c,step))step=c?1:0;
-  app.innerHTML=`<section><label>Campaign<select onchange="current=sessionStorage.current=this.value;go(this.value?1:0)"><option value="">New brief</option>${list.map(x=>`<option value="${x.id}" ${x.id===current?'selected':''}>${esc(x.brief.title)} (${x.status})</option>`).join('')}</select></label></section>`
+  app.innerHTML=chatPanel(c)+`<section><label>Campaign<select onchange="current=sessionStorage.current=this.value;go(this.value?1:0)"><option value="">New brief</option>${list.map(x=>`<option value="${x.id}" ${x.id===current?'selected':''}>${esc(x.brief.title)} (${x.status})</option>`).join('')}</select></label></section>`
    +steps(c)+(step===0?(c?summary(c):briefView()):step===1?planView(c):assetsView(c))+pager(c)
    +`<section><h2>Audit log</h2><div class="scroll"><table>${audit.map(a=>`<tr><td>${esc(new Date(a.time).toLocaleString())}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td></tr>`).join('')||'<tr><td>No activity yet.</td></tr>'}</table></div></section>`;
   if(step===1)total();
@@ -84,6 +85,29 @@ function assetsView(c){
      :Object.entries(k).map(([n,v])=>`<label>${n} (${v.length} characters)<textarea data-k="${n}" ${off}>${esc(v)}</textarea></label>`).join('');
     return `<div class="opt" id="a${a.id}"><h3>${a.type==='ad'?esc(c.options.find(o=>o.channel===a.channel).name)+' ad':a.type==='landing'?'Landing page':'Registration form'} <span class="badge ${a.approved?'ok':''}">${a.approved?'Approved':'Needs approval'}</span></h3>${preview(a)}<div oninput="dirty(this)">${body}</div>${a.issues.map(i=>`<div class="bad">${esc(i)}</div>`).join('')}<button class="alt" ${off} onclick="act('${a.id}','edit')">Save edit</button><button class="alt" ${off} onclick="act('${a.id}','regenerate')">Regenerate</button><button class="approve" ${done||a.approved||a.issues.length?'disabled':''} onclick="act('${a.id}','approve')">Approve</button></div>`}).join('');
   return step===2?`<section><h2>Drafts</h2><div class="grid">${cards}</div></section>`:`<section><h2>Launch</h2>${c.assets.filter(a=>!a.approved).map(a=>`<p>Still needs approval: ${a.type} ${a.channel||''}</p>`).join('')}${done?`<p class="ok">Live (simulated) since ${esc(new Date(c.launchedAt).toLocaleString())}</p><ul>${c.live.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`<button onclick="launch()" ${c.assets.every(a=>a.approved)?'':'disabled'}>Launch campaigns</button>`}</section>`;
+}
+let talk=[],pending='',chatOpen=false;
+function chatPanel(c){return `<section class="chat"><details ${chatOpen?'open':''} ontoggle="chatOpen=this.open"><summary>Plan with chat</summary>${talk.map(([me,t])=>`<p class="${me?'me':''}">${esc(t)}</p>`).join('')}${talk.length&&c?nextAction(c):''}<form class="row" onsubmit="say(event)"><input id="chattext" aria-label="Message" maxlength="500" placeholder="Plan a webinar for the Online MBA on Jan 14 with $4,000" required><button>Send</button></form></details></section>`}
+// Nothing is approved or launched until a Confirm button is pressed.
+function nextAction(c){
+  if(c.status==='launched')return `<p>Launched: ${esc(c.live.join(', '))}</p>`;
+  if(!c.assets.length)return `<p>Proposed plan: ${chatPicks(c).map(x=>esc(c.options.find(o=>o.channel===x.channel).name)+' $'+x.budget).join(', ')}. To change it, use step 2.</p><button onclick="chatPlan()">Confirm: approve plan</button>`;
+  const a=c.assets.find(x=>!x.approved);
+  if(!a)return `<p>Everything is approved.</p><button onclick="chatLaunch()">Confirm: launch campaigns</button>`;
+  const k=a.content, text=a.type==='form'?`Fields: ${k.fields.map(f=>f.label).join(', ')}. Consent: ${k.consentText}`:`${k.headline}: ${k.description}`;
+  const name=a.type==='ad'?c.options.find(o=>o.channel===a.channel).name+' ad':a.type==='form'?'registration form':'landing page';
+  return `<p><b>${esc(name)}</b><br>${esc(text)}${a.issues.map(i=>`<br><span class="bad">${esc(i)}. Fix it in step 3.</span>`).join('')}</p><button ${a.issues.length?'disabled':''} onclick="act('${a.id}','approve')">Confirm: approve ${esc(name)}</button><button class="alt" onclick="act('${a.id}','regenerate')">Regenerate</button>`;
+}
+function chatPicks(c){let left=c.brief.budget;return c.options.map(o=>{const budget=Math.min(o.budget,left);left-=budget;return{channel:o.channel,budget}})}
+async function chatPlan(){const c=list.find(x=>x.id===current);const d=await api(`campaigns/${c.id}/plan`,{options:chatPicks(c)});step=sessionStorage.step=2;after(d)}
+async function chatLaunch(){step=sessionStorage.step=3;after(await api(`campaigns/${current}/launch`,{confirm:true}))}
+async function say(e){
+  e.preventDefault();const text=$('#chattext').value.trim();talk.push([true,text]);
+  if(/^(approve|launch|next|yes)\b/i.test(text)){talk.push([false,current?'Check the details and press Confirm.':'Describe an event first.']);return render()}
+  const full=(pending+' '+text).trim(), r=await api('chat',{message:full});
+  if(r.missing.length){pending=full;current=sessionStorage.current='';talk.push([false,'Please also tell me: '+r.missing.join(', ')+'.']);return render()}
+  pending='';const c=await api('campaigns',r.brief), b=r.brief;current=sessionStorage.current=c.id;step=sessionStorage.step=1;
+  talk.push([false,`Created "${b.title}" on ${new Date(b.dateTime).toLocaleString()}, budget $${b.budget}, goal ${b.goal}, audience ${b.audience}.`]);refresh();
 }
 function replace(c){list=list.map(x=>x.id===c.id?c:x)}
 async function after(c){replace(c);audit=await api('audit');render()}

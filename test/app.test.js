@@ -69,3 +69,17 @@ test('launch needs every approval and confirmation; edits reset approval; audit 
   const saved = JSON.parse(fs.readFileSync(file));
   assert.ok(saved.audit.some(a => a.action === 'launched campaigns' && a.user === 'marketing@example.edu' && a.time));
 });
+test('chat reads the example request from the brief', async () => {
+  const r = (await call('chat', { message: 'Plan a webinar for the Online MBA on Jan 14 with $4,000' })).body;
+  assert.deepStrictEqual(r.missing, []);
+  assert.strictEqual(r.brief.program, 'Online MBA');
+  assert.strictEqual(r.brief.budget, 4000);
+  assert.match(r.brief.dateTime, /-01-14T18:00$/);
+});
+test('chat asks for missing details', async () => {
+  const r = (await call('chat', { message: 'Plan a webinar' })).body;
+  assert.strictEqual(r.missing.length, 3);
+});
+test('advisor cannot use the chat API', async () => {
+  assert.strictEqual((await call('chat', { message: 'Plan a webinar' }, advisor)).status, 403);
+});
